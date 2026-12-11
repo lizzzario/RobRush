@@ -1,58 +1,63 @@
--- Rob Rush cheat pack v3 (Vector)
--- Player ESP (weapon/armor) | Aimbot | Loot ESP (fixed)
-
-local POLICE_COLOR = {0.2, 0.5, 1, 1}
-local CRIM_COLOR   = {1, 0.35, 0.35, 1}
-local NAME_COLOR   = {1, 1, 1, 1}
-
 local COLORS = {
-    loot = {0.2, 1, 0.4, 1},
-    safe = {1, 0.85, 0.2, 1},
-    atm  = {0.3, 0.7, 1, 1},
-    bag  = {1, 0.5, 0.2, 1},
+    Police    = {0.2, 0.5, 1, 1},
+    Criminal  = {1, 0.35, 0.35, 1},
+    Civilian  = {0.6, 0.6, 0.6, 1},
+    Tags      = {0.4, 0.8, 1, 1}
 }
-
-menu.AddTab("Combat", "C")
-menu.AddGroup("Combat", "Aimbot")
-menu.AddCombo("Combat", "Aimbot", "aim_mode", "Mode", {"Off", "Silent", "Camera"}, 1)
-menu.AddCheckbox("Combat", "Aimbot", "aim_hold", "Only while holding LMB", true)
-menu.AddSliderInt("Combat", "Aimbot", "aim_fov", "FOV", 10, 500, 150, "%dpx")
-menu.AddSliderFloat("Combat", "Aimbot", "aim_smooth", "Camera smoothness", 1, 20, 6, "%.1f")
-menu.AddCheckbox("Combat", "Aimbot", "aim_vis", "Visible only", true)
 
 menu.AddTab("Visuals", "V")
 menu.AddGroup("Visuals", "Player ESP")
 menu.AddCheckbox("Visuals", "Player ESP", "esp_on", "Enable player ESP", true)
+menu.AddCheckbox("Visuals", "Player ESP", "esp_box_on", "Draw ESP Style", true)
+menu.AddCombo("Visuals", "Player ESP", "esp_style", "Style", {"Box", "Skeleton", "Chams"}, 0)
 menu.AddCheckbox("Visuals", "Player ESP", "esp_name", "Names", true)
 menu.AddCheckbox("Visuals", "Player ESP", "esp_team", "Team labels", true)
+menu.AddCheckbox("Visuals", "Player ESP", "esp_dist", "Distance", true)
 menu.AddCheckbox("Visuals", "Player ESP", "esp_hp", "Health bar", true)
 menu.AddCheckbox("Visuals", "Player ESP", "esp_weapon", "Held weapon", true)
 menu.AddCheckbox("Visuals", "Player ESP", "esp_armor", "Armor indicator", true)
-menu.AddSliderFloat("Visuals", "Player ESP", "esp_dist", "Max distance", 50, 2000, 1000, "%.0f")
+menu.AddCheckbox("Visuals", "Player ESP", "esp_car", "In Vehicle", true)
+menu.AddSliderFloat("Visuals", "Player ESP", "esp_maxdist", "Max distance", 50, 2000, 1000, "%.0f")
 
-menu.AddGroup("Visuals", "Loot ESP")
-menu.AddCheckbox("Visuals", "Loot ESP", "loot_on", "Enable loot ESP", true)
-menu.AddCheckbox("Visuals", "Loot ESP", "loot_bags", "Death bags / dropped items", true)
-menu.AddSliderFloat("Visuals", "Loot ESP", "loot_dist", "Max distance", 50, 2000, 600, "%.0f")
+-- Colors Group
+menu.AddGroup("Visuals", "ESP Colors")
+menu.AddColorpicker("Visuals", "ESP Colors", "col_police", "Police Color", {0.2, 0.5, 1, 1})
+menu.AddColorpicker("Visuals", "ESP Colors", "col_crim", "Criminal Color", {1, 0.35, 0.35, 1})
+menu.AddColorpicker("Visuals", "ESP Colors", "col_civ", "Civilian Color", {0.6, 0.6, 0.6, 1})
+menu.AddColorpicker("Visuals", "ESP Colors", "col_name", "Name Color", {1, 1, 1, 1})
+menu.AddColorpicker("Visuals", "ESP Colors", "col_tags", "Tag Color", {0.4, 0.8, 1, 1})
 
 local function getTeam(p)
     local char = p.Character
     if not char then return nil, nil end
     local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
     if (torso and torso:FindFirstChild("RRPoliceText")) or char:FindFirstChild("RRUniform") then
-        return "Police", POLICE_COLOR
+        return "Police", menu.GetColor("col_police")
     end
-    return "Criminal", CRIM_COLOR
+    local head = char:FindFirstChild("Head")
+    if head then
+        local tag = head:FindFirstChild("RRNameTag")
+        if tag then
+            local lbl = tag:FindFirstChildOfClass("TextLabel")
+            if lbl then
+                local c3 = lbl.TextColor3
+                if c3.R > 0.8 and c3.G < 0.5 and c3.B < 0.5 then return "Criminal", menu.GetColor("col_crim") end
+                if c3.B > 0.8 and c3.R < 0.5 then return "Police", menu.GetColor("col_police") end
+                if c3.R > 0.8 and c3.G > 0.8 and c3.B > 0.8 then return "Civilian", menu.GetColor("col_civ") end
+            end
+        end
+    end
+    return "Civilian", menu.GetColor("col_civ")
 end
 
--- armor check: vest/bag accessories of players character
-local function getArmor(p)
+local function getArmor(p, team)
+    if team == "Police" then return true end
     local char = p.Character
     if not char then return false end
     for _, acc in ipairs(char:GetChildren()) do
-        if acc.ClassName == "Accessory" then
-            local n = acc.Name
-            if n:find("Vest") or n:find("Armor") or n:find("Plate") then
+        if acc:IsA("Accessory") then
+            local n = acc.Name:lower()
+            if n:find("vest") or n:find("armor") or n:find("plate") then
                 return true
             end
         end
@@ -60,187 +65,157 @@ local function getArmor(p)
     return false
 end
 
-local function aimTarget()
-    local mode = menu.Get("aim_mode")
-    if mode == 0 then return nil end
-    if menu.Get("aim_hold") and not input.IsKeyDown(0x01) then return nil end
-    -- don't aim while in a vehicle (fixes wheel raycast issue)
-    local char = game.LocalPlayer.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if hum and hum.Sit then return nil end
-
-    local sw, sh = draw.GetScreenSize()
-    local cx, cy = sw / 2, sh / 2
-    local fov = menu.Get("aim_fov")
-    local best, bestDist
-
-    for _, p in ipairs(entity.GetPlayers()) do
-        if not p.IsLocal and p.IsAlive and p.HeadPosition then
-            if not menu.Get("aim_vis") or raycast.IsPlayerVisible(p.Character) then
-                local sx, sy, on = p:GetBoneScreen("Head")
-                if on then
-                    local d = math.sqrt((sx - cx)^2 + (sy - cy)^2)
-                    if d <= fov and (not bestDist or d < bestDist) then
-                        best, bestDist = p, d
-                    end
-                end
-            end
-        end
-    end
-    return best
+local function isInCar(p)
+    local hum = p.Humanoid
+    return hum and hum.Sit
 end
 
-local staticLoot = {}
-local dynLoot = {}
-
-local LABEL_MAP = {
-    ["RRDrill"] = "Safe", ["RRVaultDrill"] = "Vault",
-    ["RRHack"] = "Computer", ["RRSummon"] = "Parking",
-    ["RRSummonHeli"] = "Helipad", ["RRVanPrompt"] = "Van",
-    ["RRGatePrompt"] = "Gate", ["RRAlarmDisable"] = "Alarm",
-}
-local function classify(name)
-    if name == "RRDrill" or name == "RRVaultDrill" then return "safe"
-    elseif name == "RRHack" then return "atm"
-    else return "loot" end
-end
-
-local function collectFrom(folder, out)
-    for _, att in ipairs(folder:GetDescendantsOfClass("Attachment")) do
-        if att.Name == "RRLootPromptAt" then
-            local prompt = att:FindFirstChildOfClass("ProximityPrompt")
-            if prompt then
-                local pos = att.Position
-                table.insert(out, {
-                    x = pos.X, y = pos.Y, z = pos.Z,
-                    label = LABEL_MAP[prompt.Name] or "Loot",
-                    color = COLORS[classify(prompt.Name)],
-                })
-            end
+local function cleanWeaponName(model)
+    for _, c in ipairs(model:GetChildren()) do
+        local base = c.Name:match("^([A-Za-z]+)_") or c.Name
+        if base and base ~= "Mod" and base ~= "Cb45" and base ~= "Dp9" then
+            return base
         end
     end
+    return "Weapon"
 end
 
--- static scan once
-thread.Create(function()
-    sleep(5)
-    local ws = game.Workspace
-    local lootMap = ws:FindFirstChild("LootyMap")
-    if lootMap then
-        collectFrom(lootMap, staticLoot)
-    else
-        collectFrom(ws, staticLoot)
-    end
-    notify.Success("Loot ESP", #staticLoot .. " static loot points found")
-end, 6000)
+local function getWeapon(p)
+    local cam = game.Workspace:FindFirstChild("Camera")
+    if not cam then return nil end
+    local wv = cam:FindFirstChild("RRWeaponVisuals")
+    if not wv then return nil end
+    local model = wv:FindFirstChild(p.Name)
+    if not model or #model:GetChildren() == 0 then return nil end
+    return cleanWeaponName(model)
+end
 
--- dynamic scan: death bags + dropped items, every 3s
-thread.Create(function()
-    while true do
-        sleep(3)
-        if menu.Get("loot_on") and menu.Get("loot_bags") then
-            local ws = game.Workspace
-            local new = {}
-            local bags = ws:FindFirstChild("RRDeathBags")
-            if bags then collectFrom(bags, new) end
-            for _, part in ipairs(ws:GetChildren()) do
-                if part.Name == "RRDroppedItem" then
-                    local att = part:FindFirstChild("RRLootPromptAt")
-                    if att then
-                        local pos = att.Position
-                        table.insert(new, {x = pos.X, y = pos.Y, z = pos.Z,
-                            label = "Dropped", color = COLORS.bag})
-                    end
-                end
-            end
-            dynLoot = new
-        else
-            dynLoot = {}
+-- ======== SKELETON HELPER ========
+local function drawSkeleton(p, color, dist)
+    local bones = p:GetBonesScreen()
+    if not bones then return end
+
+    local function drawBone(b1, b2)
+        local p1, p2 = bones[b1], bones[b2]
+        if p1 and p2 then
+            draw.Line(p1[1], p1[2], p2[1], p2[2], color, 1)
         end
     end
-end, 3000)
+
+    local head = bones["Head"]
+    if head then
+        -- Dynamic head size (smaller when far away)
+        local radius = math.max(1, 250 / math.max(1, dist))
+        draw.Circle(head[1], head[2], radius, color, 12, 1)
+    end
+
+    drawBone("UpperTorso", "LowerTorso")
+    drawBone("Head", "UpperTorso")
+    drawBone("LeftUpperArm", "UpperTorso")
+    drawBone("RightUpperArm", "UpperTorso")
+    drawBone("LeftUpperArm", "LeftLowerArm")
+    drawBone("LeftLowerArm", "LeftHand")
+    drawBone("RightUpperArm", "RightLowerArm")
+    drawBone("RightLowerArm", "RightHand")
+    drawBone("LowerTorso", "LeftUpperLeg")
+    drawBone("LowerTorso", "RightUpperLeg")
+    drawBone("LeftUpperLeg", "LeftLowerLeg")
+    drawBone("LeftLowerLeg", "LeftFoot")
+    drawBone("RightUpperLeg", "RightLowerLeg")
+    drawBone("RightLowerLeg", "RightFoot")
+end
 
 OnFrame = function()
-    local mode = menu.Get("aim_mode")
-    local target = aimTarget()
+    if not menu.Get("esp_on") then return end
+    local maxDist = menu.Get("esp_maxdist")
+    local espStyle = menu.Get("esp_style")
+    local showBox = menu.Get("esp_box_on")
+    
+    local tagCol = menu.GetColor("col_tags")
+    local nameCol = menu.GetColor("col_name")
 
-    if mode == 1 and target and target.HeadPosition then
-        -- silent
-        local origin = camera.GetPosition()
-        local dir = target.HeadPosition - origin
-        if dir.Magnitude > 0 then
-            raycast.SetSilentTarget(origin, dir.Unit)
-        end
-    else
-        if mode == 1 then raycast.ClearSilentTarget() end
-        -- camera aimbot (normal mode)
-        if mode == 2 and target and target.HeadPosition then
-            camera.LookAt(target.Character, menu.Get("aim_smooth"))
-        end
-    end
+    for _, p in ipairs(entity.GetPlayers()) do
+        if not p.IsLocal and p.IsAlive and p:DistanceTo() <= maxDist then
+            local b = p:GetBounds()
+            if b.valid then
+                local team, col = getTeam(p)
+                if not col then col = {1, 1, 1, 1} end
+                
+                local dist = p:DistanceTo()
 
-    -- player ESP
-    if menu.Get("esp_on") then
-        local maxDist = menu.Get("esp_dist")
-        for _, p in ipairs(entity.GetPlayers()) do
-            if not p.IsLocal and p.IsAlive and p:DistanceTo() <= maxDist then
-                local b = p:GetBounds()
-                if b.valid then
-                    local team, col = getTeam(p)
-                    if not col then col = {1, 1, 1, 1} end
-                    draw.CornerBox(b.x, b.y, b.w, b.h, col)
-                    if menu.Get("esp_hp") then
-                        draw.HealthBar(b.x - 6, b.y, b.h, p.Health, p.MaxHealth)
-                    end
-                    local y = b.y - 4
-          
-                    local extra
-                    if menu.Get("esp_weapon") and p.ToolName and p.ToolName ~= "" then
-                        extra = p.ToolName
-                        if menu.Get("esp_armor") and getArmor(p) then
-                            extra = extra .. " | Vest"
-                        end
-                    elseif menu.Get("esp_armor") and getArmor(p) then
-                        extra = "Vest"
-                    end
-                    if extra then
-                        local twE, thE = draw.GetTextSize(extra, 12)
-                        draw.Text(b.x + b.w/2 - twE/2, y - thE - 2, extra, {1, 1, 0.4, 1}, 12)
-                        y = y - thE - 4
-                    end
-                    if menu.Get("esp_team") and team then
-                        local tw2, th2 = draw.GetTextSize(team, 12)
-                        draw.Text(b.x + b.w/2 - tw2/2, y - th2 - 2, team, col, 12)
-                        y = y - th2 - 4
-                    end
-                    if menu.Get("esp_name") then
-                        local tw1, th1 = draw.GetTextSize(p.Name, 13)
-                        draw.Text(b.x + b.w/2 - tw1/2, y - th1 - 2, p.Name, NAME_COLOR, 13)
+                -- Draw selected ESP Style
+                if showBox then
+                    if espStyle == 0 then -- Box
+                        draw.CornerBox(b.x, b.y, b.w, b.h, col)
+                    elseif espStyle == 1 then -- Skeleton
+                        drawSkeleton(p, col, dist)
+                    elseif espStyle == 2 then -- Chams
+                        draw.ChamsPlayer(p, {col[1], col[2], col[3], 0.5})
                     end
                 end
-            end
-        end
-    end
 
-    -- loot ESP
-    if menu.Get("loot_on") then
-        local maxDist = menu.Get("loot_dist")
-        local camPos = camera.GetPosition()
-        for _, l in ipairs(staticLoot) do
-            local dx, dy, dz = l.x - camPos.X, l.y - camPos.Y, l.z - camPos.Z
-            if dx*dx + dy*dy + dz*dz <= maxDist * maxDist then
-                local sx, sy, ok = draw.WorldToScreen(l.x, l.y, l.z)
-                if ok then draw.Text(sx, sy, l.label, l.color, 12) end
-            end
-        end
-        for _, l in ipairs(dynLoot) do
-            local dx, dy, dz = l.x - camPos.X, l.y - camPos.Y, l.z - camPos.Z
-            if dx*dx + dy*dy + dz*dz <= maxDist * maxDist then
-                local sx, sy, ok = draw.WorldToScreen(l.x, l.y, l.z)
-                if ok then draw.Text(sx, sy, l.label, l.color, 12) end
+                if menu.Get("esp_hp") then
+                    draw.HealthBar(b.x - 6, b.y, b.h, p.Health, p.MaxHealth)
+                end
+
+                local y = b.y - 4
+
+                -- Weapon Label
+                local w = menu.Get("esp_weapon") and getWeapon(p) or nil
+                if w then
+                    local twW, thW = draw.GetTextSize(w, 12)
+                    draw.Text(b.x + b.w/2 - twW/2, y - thW - 2, w, {1, 1, 0.4, 1}, 12)
+                    y = y - thW - 4
+                end
+
+                -- Team Label
+                if menu.Get("esp_team") and team then
+                    local tw2, th2 = draw.GetTextSize(team, 12)
+                    draw.Text(b.x + b.w/2 - tw2/2, y - th2 - 2, team, col, 12)
+                    y = y - th2 - 4
+                end
+
+                -- Name + [V] + [Car]
+                if menu.Get("esp_name") then
+                    local nameText = p.Name
+                    local tags = {}
+                    
+                    if menu.Get("esp_armor") and getArmor(p, team) then 
+                        table.insert(tags, "[V]") 
+                    end
+                    
+                    if menu.Get("esp_car") and isInCar(p) then 
+                        table.insert(tags, "[Car]") 
+                    end
+
+                    if #tags > 0 then
+                        local space = "  "
+                        local tagText = space .. table.concat(tags, " ")
+                        local fullText = nameText .. tagText
+                        
+                        local twFull, thFull = draw.GetTextSize(fullText, 13)
+                        local startX = b.x + b.w/2 - twFull/2
+                        
+                        draw.Text(startX, y - thFull - 2, nameText, nameCol, 13)
+                        
+                        local twName = draw.GetTextSize(nameText, 13)
+                        local twSpace = draw.GetTextSize(space, 13)
+                        draw.Text(startX + twName + twSpace, y - thFull - 2, table.concat(tags, " "), tagCol, 13)
+                    else
+                        local tw1, th1 = draw.GetTextSize(nameText, 13)
+                        draw.Text(b.x + b.w/2 - tw1/2, y - th1 - 2, nameText, nameCol, 13)
+                    end
+                end
+
+                -- Distance
+                if menu.Get("esp_dist") then
+                    local dtext = math.floor(dist) .. "m"
+                    local twD, thD = draw.GetTextSize(dtext, 12)
+                    draw.Text(b.x + b.w/2 - twD/2, b.y + b.h + 2, dtext, col, 12)
+                end
             end
         end
     end
 end
 
-notify.Success("Rob Rush pack v3 loaded", "ESP / aimbot / loot")
+notify.Success("Rob Rush Script Started", "by Cliffy")
