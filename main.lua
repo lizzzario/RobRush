@@ -19,6 +19,11 @@ menu.AddCheckbox("Visuals", "Player ESP", "esp_armor", "Armor indicator", true)
 menu.AddCheckbox("Visuals", "Player ESP", "esp_car", "In Vehicle", true)
 menu.AddSliderFloat("Visuals", "Player ESP", "esp_maxdist", "Max distance", 50, 2000, 1000, "%.0f")
 
+-- COMBAT GROUP (Hitbox Expander)
+menu.AddGroup("Visuals", "Combat")
+menu.AddCheckbox("Visuals", "Combat", "hitbox_on", "Hitbox Expander", false)
+menu.AddSliderFloat("Visuals", "Combat", "hitbox_size", "Hitbox Size", 5, 40, 10, "%.0f")
+
 -- Colors Group
 menu.AddGroup("Visuals", "ESP Colors")
 menu.AddColorpicker("Visuals", "ESP Colors", "col_police", "Police Color", {0.2, 0.5, 1, 1})
@@ -26,6 +31,8 @@ menu.AddColorpicker("Visuals", "ESP Colors", "col_crim", "Criminal Color", {1, 0
 menu.AddColorpicker("Visuals", "ESP Colors", "col_civ", "Civilian Color", {0.6, 0.6, 0.6, 1})
 menu.AddColorpicker("Visuals", "ESP Colors", "col_name", "Name Color", {1, 1, 1, 1})
 menu.AddColorpicker("Visuals", "ESP Colors", "col_tags", "Tag Color", {0.4, 0.8, 1, 1})
+
+local originalSizes = {}
 
 local function getTeam(p)
     local char = p.Character
@@ -90,7 +97,6 @@ local function getWeapon(p)
     return cleanWeaponName(model)
 end
 
--- ======== SKELETON HELPER ========
 local function drawSkeleton(p, color, dist)
     local bones = p:GetBonesScreen()
     if not bones then return end
@@ -104,7 +110,6 @@ local function drawSkeleton(p, color, dist)
 
     local head = bones["Head"]
     if head then
-        -- Dynamic head size (smaller when far away)
         local radius = math.max(1, 250 / math.max(1, dist))
         draw.Circle(head[1], head[2], radius, color, 12, 1)
     end
@@ -126,6 +131,34 @@ local function drawSkeleton(p, color, dist)
 end
 
 OnFrame = function()
+    -- 1. Handle Hitbox Expander (Skips Downed Players)
+    local hitboxEnabled = menu.Get("hitbox_on")
+    local hitboxSize = menu.Get("hitbox_size")
+    
+    for _, p in ipairs(entity.GetPlayers()) do
+        -- Check if player is downed using the API's StateName
+        local isDowned = (p.StateName == "Physics" or p.StateName == "GettingUp" or (p.Humanoid and p.Humanoid.PlatformStand))
+        
+        if not p.IsLocal and p.IsAlive and p.Character and not isDowned then
+            for _, part in ipairs(p.Character:GetChildren()) do
+                if part.Name:find("Hitbox") or part.Name:find("RRHit") then
+                    if not originalSizes[part.Address] then
+                        originalSizes[part.Address] = part.Size
+                    end
+                    
+                    if hitboxEnabled then
+                        part.Size = Vector3.New(hitboxSize, hitboxSize, hitboxSize)
+                    else
+                        if originalSizes[part.Address] then
+                            part.Size = originalSizes[part.Address]
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- 2. Handle Player ESP
     if not menu.Get("esp_on") then return end
     local maxDist = menu.Get("esp_maxdist")
     local espStyle = menu.Get("esp_style")
@@ -143,15 +176,22 @@ OnFrame = function()
                 
                 local dist = p:DistanceTo()
 
-                -- Draw selected ESP Style
+                -- Draw ESP Style
                 if showBox then
-                    if espStyle == 0 then -- Box
+                    if espStyle == 0 then
                         draw.CornerBox(b.x, b.y, b.w, b.h, col)
-                    elseif espStyle == 1 then -- Skeleton
+                    elseif espStyle == 1 then
                         drawSkeleton(p, col, dist)
-                    elseif espStyle == 2 then -- Chams
+                    elseif espStyle == 2 then
                         draw.ChamsPlayer(p, {col[1], col[2], col[3], 0.5})
                     end
+                end
+                
+                -- Draw Hitbox visual Box (Scales with slider)
+                local isDowned = (p.StateName == "Physics" or p.StateName == "GettingUp" or (p.Humanoid and p.Humanoid.PlatformStand))
+                if hitboxEnabled and not isDowned then
+                    local padding = hitboxSize * 1.5
+                    draw.CornerBox(b.x - padding, b.y - padding, b.w + (padding * 2), b.h + (padding * 2), {1, 0, 0, 0.8})
                 end
 
                 if menu.Get("esp_hp") then
@@ -160,7 +200,6 @@ OnFrame = function()
 
                 local y = b.y - 4
 
-                -- Weapon Label
                 local w = menu.Get("esp_weapon") and getWeapon(p) or nil
                 if w then
                     local twW, thW = draw.GetTextSize(w, 12)
@@ -168,31 +207,23 @@ OnFrame = function()
                     y = y - thW - 4
                 end
 
-                -- Team Label
                 if menu.Get("esp_team") and team then
                     local tw2, th2 = draw.GetTextSize(team, 12)
                     draw.Text(b.x + b.w/2 - tw2/2, y - th2 - 2, team, col, 12)
                     y = y - th2 - 4
                 end
 
-                -- Name + [V] + [Car]
                 if menu.Get("esp_name") then
                     local nameText = p.Name
                     local tags = {}
                     
-                    if menu.Get("esp_armor") and getArmor(p, team) then 
-                        table.insert(tags, "[V]") 
-                    end
-                    
-                    if menu.Get("esp_car") and isInCar(p) then 
-                        table.insert(tags, "[Car]") 
-                    end
+                    if menu.Get("esp_armor") and getArmor(p, team) then table.insert(tags, "[V]") end
+                    if menu.Get("esp_car") and isInCar(p) then table.insert(tags, "[Car]") end
 
                     if #tags > 0 then
                         local space = "  "
                         local tagText = space .. table.concat(tags, " ")
                         local fullText = nameText .. tagText
-                        
                         local twFull, thFull = draw.GetTextSize(fullText, 13)
                         local startX = b.x + b.w/2 - twFull/2
                         
@@ -207,7 +238,6 @@ OnFrame = function()
                     end
                 end
 
-                -- Distance
                 if menu.Get("esp_dist") then
                     local dtext = math.floor(dist) .. "m"
                     local twD, thD = draw.GetTextSize(dtext, 12)
@@ -218,4 +248,4 @@ OnFrame = function()
     end
 end
 
-notify.Success("Rob Rush Script Started", "by Cliffy")
+notify.Success("Rob Rush Script Loaded", "by Cliffy")
