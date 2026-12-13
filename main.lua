@@ -19,10 +19,11 @@ menu.AddCheckbox("Visuals", "Player ESP", "esp_armor", "Armor indicator", true)
 menu.AddCheckbox("Visuals", "Player ESP", "esp_car", "In Vehicle", true)
 menu.AddSliderFloat("Visuals", "Player ESP", "esp_maxdist", "Max distance", 50, 2000, 1000, "%.0f")
 
--- COMBAT GROUP (Hitbox Expander)
+-- COMBAT GROUP
 menu.AddGroup("Visuals", "Combat")
 menu.AddCheckbox("Visuals", "Combat", "hitbox_on", "Hitbox Expander", false)
 menu.AddSliderFloat("Visuals", "Combat", "hitbox_size", "Hitbox Size", 5, 40, 10, "%.0f")
+menu.AddLabel("Visuals", "Combat", "Recommended: 10 - 15 max")
 
 -- Colors Group
 menu.AddGroup("Visuals", "ESP Colors")
@@ -62,7 +63,7 @@ local function getArmor(p, team)
     local char = p.Character
     if not char then return false end
     for _, acc in ipairs(char:GetChildren()) do
-        if acc:IsA("Accessory") then
+        if acc.ClassName == "Accessory" then
             local n = acc.Name:lower()
             if n:find("vest") or n:find("armor") or n:find("plate") then
                 return true
@@ -77,16 +78,6 @@ local function isInCar(p)
     return hum and hum.Sit
 end
 
-local function cleanWeaponName(model)
-    for _, c in ipairs(model:GetChildren()) do
-        local base = c.Name:match("^([A-Za-z]+)_") or c.Name
-        if base and base ~= "Mod" and base ~= "Cb45" and base ~= "Dp9" then
-            return base
-        end
-    end
-    return "Weapon"
-end
-
 local function getWeapon(p)
     local cam = game.Workspace:FindFirstChild("Camera")
     if not cam then return nil end
@@ -94,7 +85,14 @@ local function getWeapon(p)
     if not wv then return nil end
     local model = wv:FindFirstChild(p.Name)
     if not model or #model:GetChildren() == 0 then return nil end
-    return cleanWeaponName(model)
+    
+    for _, c in ipairs(model:GetChildren()) do
+        local base = c.Name:match("^([A-Za-z]+)_") or c.Name
+        if base and base ~= "Mod" and base ~= "Cb45" and base ~= "Dp9" then
+            return base
+        end
+    end
+    return "Weapon"
 end
 
 local function drawSkeleton(p, color, dist)
@@ -131,26 +129,26 @@ local function drawSkeleton(p, color, dist)
 end
 
 OnFrame = function()
-    -- 1. Handle Hitbox Expander (Skips Downed Players)
     local hitboxEnabled = menu.Get("hitbox_on")
     local hitboxSize = menu.Get("hitbox_size")
     
     for _, p in ipairs(entity.GetPlayers()) do
-        -- Check if player is downed using the API's StateName
-        local isDowned = (p.StateName == "Physics" or p.StateName == "GettingUp" or (p.Humanoid and p.Humanoid.PlatformStand))
-        
-        if not p.IsLocal and p.IsAlive and p.Character and not isDowned then
-            for _, part in ipairs(p.Character:GetChildren()) do
-                if part.Name:find("Hitbox") or part.Name:find("RRHit") then
-                    if not originalSizes[part.Address] then
-                        originalSizes[part.Address] = part.Size
-                    end
-                    
-                    if hitboxEnabled then
-                        part.Size = Vector3.New(hitboxSize, hitboxSize, hitboxSize)
-                    else
-                        if originalSizes[part.Address] then
-                            part.Size = originalSizes[part.Address]
+        if not p.IsLocal and p.IsAlive and p.Character then
+            local isDowned = (p.StateName == "Physics" or p.StateName == "GettingUp")
+            
+            if not isDowned then
+                for _, part in ipairs(p.Character:GetChildren()) do
+                    if part.Name:find("Hitbox") or part.Name:find("RRHit") then
+                        if not originalSizes[part.Address] then
+                            originalSizes[part.Address] = part.Size
+                        end
+                        
+                        if hitboxEnabled then
+                            part.Size = Vector3.New(hitboxSize, hitboxSize, hitboxSize)
+                        else
+                            if originalSizes[part.Address] then
+                                part.Size = originalSizes[part.Address]
+                            end
                         end
                     end
                 end
@@ -158,7 +156,6 @@ OnFrame = function()
         end
     end
 
-    -- 2. Handle Player ESP
     if not menu.Get("esp_on") then return end
     local maxDist = menu.Get("esp_maxdist")
     local espStyle = menu.Get("esp_style")
@@ -176,7 +173,6 @@ OnFrame = function()
                 
                 local dist = p:DistanceTo()
 
-                -- Draw ESP Style
                 if showBox then
                     if espStyle == 0 then
                         draw.CornerBox(b.x, b.y, b.w, b.h, col)
@@ -187,8 +183,7 @@ OnFrame = function()
                     end
                 end
                 
-                -- Draw Hitbox visual Box (Scales with slider)
-                local isDowned = (p.StateName == "Physics" or p.StateName == "GettingUp" or (p.Humanoid and p.Humanoid.PlatformStand))
+                local isDowned = (p.StateName == "Physics" or p.StateName == "GettingUp")
                 if hitboxEnabled and not isDowned then
                     local padding = hitboxSize * 1.5
                     draw.CornerBox(b.x - padding, b.y - padding, b.w + (padding * 2), b.h + (padding * 2), {1, 0, 0, 0.8})
@@ -247,5 +242,3 @@ OnFrame = function()
         end
     end
 end
-
-notify.Success("Rob Rush Script Loaded", "by Cliffy")
